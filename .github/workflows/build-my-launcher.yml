@@ -1,0 +1,90 @@
+name: Build My Apple TV Launcher
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Configure my launcher
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          path = "launcher/app/src/main/res/values/config.xml"
+          tree = ET.parse(path)
+          root = tree.getroot()
+
+          dock = root.find("./string-array[@name='dock_apps']")
+          for item in list(dock):
+              dock.remove(item)
+
+          apps = [
+              "com.netflix.ninja",
+              "com.google.android.youtube.tv",
+              "org.videolan.vlc",
+              "com.spotify.tv.android",
+              "com.android.vending",
+              "com.amazon.amazonvideo.livingroom"
+          ]
+
+          for app in apps:
+              ET.SubElement(dock, "item").text = app
+
+          settings = {
+              "columns": "6",
+              "show_inputs_pill": "false",
+              "live_tv_package": "",
+              "date_below_clock": "true",
+              "dock_row": "true",
+              "dock_title": "true",
+              "ambient_glow": "true",
+              "advanced_effects": "false",
+              "animations": "true",
+              "glass_style": "glass",
+              "cinematic_home": "false",
+              "show_greeting": "true",
+              "show_network_pill": "true",
+              "rows_below_dock": "0"
+          }
+
+          for key, value in settings.items():
+              node = root.find(f"./*[@name='{key}']")
+              if node is None:
+                  raise ValueError(f"Missing setting: {key}")
+              node.text = value
+
+          tree.write(path, encoding="utf-8",
+                     xml_declaration=True)
+          PY
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build launcher APK
+        working-directory: launcher
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Upload launcher APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: My-Apple-TV-Launcher
+          path: launcher/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
